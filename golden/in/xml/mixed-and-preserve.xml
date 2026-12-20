@@ -1,0 +1,9 @@
+<!DOCTYPE note [
+  <!ENTITY gt "a > b">
+]>
+<doc>
+  <p>  Hello <b>world</b> and <i>friends</i>!  </p>
+  <code xml:space="preserve">  keep   spaces  <inner xml:space="default">  trim  </inner>  still kept  </code>
+  <empty a = "1"  />
+  <tag>&gt;</tag  >
+</doc>

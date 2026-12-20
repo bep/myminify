@@ -1,0 +1,12 @@
+{
+  "title": "Hello   World",
+  "escaped": "a \"quoted\" \\\\ path\n",
+  "backslash_end": "\\",
+  "unicode": "a b 🚀",
+  "nums": [ 1,  2.50,  1e10,  -0 ],
+  "flags": {
+    "ok": true,
+    "bad": false,
+    "empty": null
+  }
+}

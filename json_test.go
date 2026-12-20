@@ -10,72 +10,24 @@ import (
 	qt "github.com/frankban/quicktest"
 )
 
-func TestJSONMinifier(t *testing.T) {
+func TestJSONEdgeCases(t *testing.T) {
 	c := qt.New(t)
 	m, err := myminify.New(myminify.Options{})
 	c.Assert(err, qt.IsNil)
 
-	tests := []struct {
-		name string
-		in   string
-		want string
-	}{
-		{
-			name: "object with nested arrays and strings",
-			in: `{
-  "title": "Hello   World",
-  "escaped": "a \"quoted\" \\\\ path\n",
-  "nums": [ 1,  2.50,  1e10,  -0 ],
-  "flags": { "ok": true, "bad": false, "empty": null }
-}`,
-			want: `{"title":"Hello   World","escaped":"a \"quoted\" \\\\ path\n","nums":[1,2.50,1e10,-0],"flags":{"ok":true,"bad":false,"empty":null}}`,
-		},
-		{
-			name: "escaped quote right before closing quote",
-			in:   `{ "a": "\\", "b": "x\"y" }`,
-			want: `{"a":"\\","b":"x\"y"}`,
-		},
-		{
-			name: "unicode and non-ascii spaces preserved in strings",
-			in:   "{\n  \"s\": \"a\u00a0b 🚀\"\n}",
-			want: "{\"s\":\"a\u00a0b 🚀\"}",
-		},
-		{
-			name: "malformed unclosed string preserved verbatim",
-			in:   `{ "a": "unclosed   `,
-			want: `{"a":"unclosed   `,
-		},
-		{
-			name: "malformed trailing backslash inside string",
-			in:   `"abc\`,
-			want: `"abc\`,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := m.String("application/json", tc.in)
-			c.Assert(err, qt.IsNil)
-			c.Assert(got, qt.Equals, tc.want)
-
-			// Verify parity with encoding/json.Compact for valid JSON.
-			if json.Valid([]byte(tc.in)) {
-				var std bytes.Buffer
-				c.Assert(json.Compact(&std, []byte(tc.in)), qt.IsNil)
-				c.Assert(got, qt.Equals, std.String())
-			}
-
-			// Verify idempotency.
-			got2, err := m.String("application/json", got)
-			c.Assert(err, qt.IsNil)
-			c.Assert(got2, qt.Equals, got)
-		})
-	}
-
-	// Verify +json media type fallback (e.g. JSON-LD, Web Manifest).
-	out, err := m.String("application/ld+json", "{\n  \"@type\": \"Article\"\n}")
+	// Malformed/truncated strings left verbatim.
+	got, err := m.String("application/json", `{ "a": "unclosed   `)
 	c.Assert(err, qt.IsNil)
-	c.Assert(out, qt.Equals, `{"@type":"Article"}`)
+	c.Assert(got, qt.Equals, `{"a":"unclosed   `)
+
+	got, err = m.String("application/json", `"abc\`)
+	c.Assert(err, qt.IsNil)
+	c.Assert(got, qt.Equals, `"abc\`)
+
+	// +json structured suffix fallback (e.g. JSON-LD, Web Manifest).
+	got, err = m.String("application/ld+json", "{\n  \"@type\": \"Article\"\n}")
+	c.Assert(err, qt.IsNil)
+	c.Assert(got, qt.Equals, `{"@type":"Article"}`)
 }
 
 func FuzzJSONMinifier(f *testing.F) {
