@@ -1,4 +1,4 @@
-module github.com/bep/golibtemplate
+module github.com/bep/myminify
 
 go 1.26
 

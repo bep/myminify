@@ -1,4 +1,4 @@
-package golibtemplate
+package myminify
 
 // Foo returns a string.
 func Foo() string {
