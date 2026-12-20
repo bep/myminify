@@ -6,6 +6,7 @@ import (
 	"hash/maphash"
 	"io"
 	"strings"
+	"sync"
 )
 
 // Minifier minifies src and appends the result to dst.
@@ -141,6 +142,10 @@ func (m *M) Append(mediaType string, dst, src []byte) ([]byte, error) {
 	if entry.minifier == nil {
 		return append(dst, src...), nil
 	}
+	return m.appendEntry(resolved, entry, dst, src)
+}
+
+func (m *M) appendEntry(resolved string, entry formatEntry, dst, src []byte) ([]byte, error) {
 	if entry.cache != nil {
 		var h maphash.Hash
 		h.SetSeed(m.seed)
@@ -182,19 +187,59 @@ func (m *M) String(mediaType string, src string) (string, error) {
 	return string(out), nil
 }
 
+const maxPooledBufCap = 1 << 20 // 1 MiB
+
+var bufPool = sync.Pool{
+	New: func() any {
+		return new(bytes.Buffer)
+	},
+}
+
+func getBuffer() *bytes.Buffer {
+	return bufPool.Get().(*bytes.Buffer)
+}
+
+func putBuffer(b *bytes.Buffer) {
+	if b.Cap() > maxPooledBufCap {
+		return
+	}
+	b.Reset()
+	bufPool.Put(b)
+}
+
+type bytesProvider interface {
+	Bytes() []byte
+}
+
 // Minify reads from r, minifies according to mediaType, and writes to w.
+// If no minifier is registered for mediaType, r is copied directly to w.
 func (m *M) Minify(mediaType string, w io.Writer, r io.Reader) error {
+	resolved, entry := m.lookup(mediaType)
+	if entry.minifier == nil {
+		_, err := io.Copy(w, r)
+		return err
+	}
+
 	var src []byte
-	if b, ok := r.(*bytes.Buffer); ok {
-		src = b.Bytes()
+	if bp, ok := r.(bytesProvider); ok {
+		src = bp.Bytes()
 	} else {
-		var err error
-		src, err = io.ReadAll(r)
-		if err != nil {
+		srcBuf := getBuffer()
+		defer putBuffer(srcBuf)
+		if _, err := srcBuf.ReadFrom(r); err != nil {
 			return err
 		}
+		src = srcBuf.Bytes()
 	}
-	out, err := m.Bytes(mediaType, src)
+	if len(src) == 0 {
+		return nil
+	}
+
+	dstBuf := getBuffer()
+	defer putBuffer(dstBuf)
+	dstBuf.Grow(len(src))
+
+	out, err := m.appendEntry(resolved, entry, dstBuf.AvailableBuffer(), src)
 	if err != nil {
 		return err
 	}

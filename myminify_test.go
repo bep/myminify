@@ -3,6 +3,7 @@ package myminify_test
 import (
 	"bytes"
 	"errors"
+	"io"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -206,4 +207,78 @@ func TestCacheHookErrorPropagation(t *testing.T) {
 
 	_, err = m.String("text/html", `<style>body{}</style>`)
 	c.Assert(err, qt.ErrorIs, wantErr)
+}
+
+type customBytesReader struct {
+	*bytes.Reader
+	b []byte
+}
+
+func (r customBytesReader) Bytes() []byte { return r.b }
+
+func TestMinifyStream(t *testing.T) {
+	c := qt.New(t)
+	m, err := myminify.New(myminify.Options{})
+	c.Assert(err, qt.IsNil)
+
+	// Custom Bytes() reader (like Hugo's transform.BytesReader).
+	raw := []byte("<div>\n  <p>Hello</p>\n</div>")
+	var dst bytes.Buffer
+	err = m.Minify("text/html", &dst, customBytesReader{Reader: bytes.NewReader(raw), b: raw})
+	c.Assert(err, qt.IsNil)
+	c.Assert(dst.String(), qt.Equals, "<div><p>Hello</p></div>")
+
+	// Generic io.Reader.
+	dst.Reset()
+	err = m.Minify("text/html", &dst, strings.NewReader("<div>\n  <p>World</p>\n</div>"))
+	c.Assert(err, qt.IsNil)
+	c.Assert(dst.String(), qt.Equals, "<div><p>World</p></div>")
+
+	// Empty input.
+	dst.Reset()
+	err = m.Minify("text/html", &dst, strings.NewReader(""))
+	c.Assert(err, qt.IsNil)
+	c.Assert(dst.Len(), qt.Equals, 0)
+
+	// Unregistered format copies directly without modification.
+	dst.Reset()
+	err = m.Minify("text/plain", &dst, strings.NewReader("keep   me\n"))
+	c.Assert(err, qt.IsNil)
+	c.Assert(dst.String(), qt.Equals, "keep   me\n")
+}
+
+func BenchmarkMinifyStream(b *testing.B) {
+	src := []byte(strings.Repeat("<div>\n  <p>Hello <strong>world</strong>!</p>\n</div>\n", 500))
+	m, err := myminify.New(myminify.Options{})
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	b.Run("BytesBuffer", func(b *testing.B) {
+		srcBuf := bytes.NewBuffer(src)
+		var dstBuf bytes.Buffer
+		dstBuf.Grow(len(src))
+		b.SetBytes(int64(len(src)))
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			dstBuf.Reset()
+			if err := m.Minify("text/html", &dstBuf, srcBuf); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+
+	b.Run("GenericReader", func(b *testing.B) {
+		r := bytes.NewReader(src)
+		b.SetBytes(int64(len(src)))
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			r.Reset(src)
+			if err := m.Minify("text/html", io.Discard, r); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 }
