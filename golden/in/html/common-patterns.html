@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+  <body>
+    <template x-for="item in items">
+      <div>
+        <span x-text="item.name"></span>
+        <span>&nbsp;&mdash; &lt;tag&gt;</span>
+      </div>
+    </template>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Value</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Alpha</td>
+          <td>1</td>
+        </tr>
+      </tbody>
+    </table>
+    <form>
+      <label for="pet">Pet:</label>
+      <select id="pet">
+        <optgroup label="Pets">
+          <option value="dog">  Dog  </option>
+          <option value="cat">  Cat  </option>
+        </optgroup>
+      </select>
+    </form>
+    <picture>
+      <source srcset="/hero.webp" type="image/webp">
+      <img src="/hero.jpg" alt="Hero">
+    </picture>
+    <button type="button">
+      Menu
+      <svg viewBox="0 0 10 10">
+        <!-- </svg> inside comment -->
+        <style>  .a { fill: red; }  </style>
+        <path d="M0 0"/>
+      </svg>
+    </button>
+    <svg viewBox="0 0 1 1" />
+    <xmp>  <b>not parsed</b>  </xmp>
+    <script>  </script  >
+    <style>  </style  >
+  </body>
+</html>

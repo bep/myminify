@@ -245,6 +245,50 @@ func TestMinifyStream(t *testing.T) {
 	err = m.Minify("text/plain", &dst, strings.NewReader("keep   me\n"))
 	c.Assert(err, qt.IsNil)
 	c.Assert(dst.String(), qt.Equals, "keep   me\n")
+
+	// Large (> 1 MiB) input exercises maxPooledBufCap eviction without error.
+	large := strings.Repeat("<p>  hello   world  </p>\n", 50000) // ~1.25 MB
+	dst.Reset()
+	err = m.Minify("text/html", &dst, strings.NewReader(large))
+	c.Assert(err, qt.IsNil)
+	c.Assert(dst.Len() < len(large), qt.IsTrue)
+
+	// Read and write error propagation.
+	readErr := errors.New("read failed")
+	err = m.Minify("text/html", &dst, errReader{err: readErr})
+	c.Assert(err, qt.ErrorIs, readErr)
+
+	writeErr := errors.New("write failed")
+	err = m.Minify("text/html", errWriter{err: writeErr}, strings.NewReader("<p>hi</p>"))
+	c.Assert(err, qt.ErrorIs, writeErr)
+}
+
+type errReader struct{ err error }
+
+func (e errReader) Read([]byte) (int, error) { return 0, e.err }
+
+type errWriter struct{ err error }
+
+func (e errWriter) Write([]byte) (int, error) { return 0, e.err }
+
+func TestStandaloneMinifiers(t *testing.T) {
+	c := qt.New(t)
+
+	out, err := myminify.NewHTMLMinifier(myminify.HTMLOptions{}).Append(nil, []byte("<div>\n  <p>Hi</p>\n  <svg>  <path/>  </svg>\n</div>"))
+	c.Assert(err, qt.IsNil)
+	c.Assert(string(out), qt.Equals, "<div><p>Hi</p><svg>  <path/>  </svg></div>")
+
+	out, err = myminify.NewXMLMinifier(myminify.XMLOptions{}).Append(nil, []byte("<root>\n  <!-- c -->\n  <a> 1 </a>\n</root>"))
+	c.Assert(err, qt.IsNil)
+	c.Assert(string(out), qt.Equals, "<root><a>1</a></root>")
+
+	out, err = myminify.NewSVGMinifier(myminify.XMLOptions{}).Append(nil, []byte("<svg viewBox=\"0 0 10 10\">\n  <text>  hi  </text>\n  <style>  a{}  </style>\n</svg>"))
+	c.Assert(err, qt.IsNil)
+	c.Assert(string(out), qt.Equals, `<svg viewBox="0 0 10 10"><text>  hi  </text><style>  a{}  </style></svg>`)
+
+	out, err = myminify.NewJSONMinifier().Append(nil, []byte("{\n  \"a\": 1\n}"))
+	c.Assert(err, qt.IsNil)
+	c.Assert(string(out), qt.Equals, `{"a":1}`)
 }
 
 func BenchmarkMinifyStream(b *testing.B) {

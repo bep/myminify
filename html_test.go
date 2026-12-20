@@ -19,6 +19,16 @@ func TestHTMLMalformedEOF(t *testing.T) {
 		`<p>ok</p><div class="unclosed`,
 		`<p>ok</p><div`,
 		`<pre>unclosed`,
+		`<svg><g>unclosed`,
+		`<script>unclosed`,
+		`<style>unclosed`,
+		`<textarea>unclosed`,
+		`<title>unclosed`,
+		`<xmp>unclosed`,
+		`<listing>unclosed`,
+		`<p>ok</p><![CDATA[unclosed`,
+		`<p>ok</p><?xml unclosed`,
+		`<!DOCTYPE html`,
 	} {
 		got, err := m.String("text/html", in)
 		c.Assert(err, qt.IsNil)
@@ -44,7 +54,9 @@ func TestHTMLSubMinifierDelegationAndGuards(t *testing.T) {
 		Formats: map[string]myminify.FormatConfig{
 			"text/css": {
 				Minifier: myminify.MinifierFunc(func(dst, src []byte) ([]byte, error) {
-					return append(dst, bytes.TrimSpace(src)...), nil
+					// Simulate a CSS minifier that unescapes <\/style> -> </style>.
+					out := bytes.ReplaceAll(bytes.TrimSpace(src), []byte(`<\/style>`), []byte(`</style>`))
+					return append(dst, out...), nil
 				}),
 			},
 			"text/javascript": {
@@ -54,38 +66,49 @@ func TestHTMLSubMinifierDelegationAndGuards(t *testing.T) {
 					return append(dst, out...), nil
 				}),
 			},
-			"image/svg+xml": {
-				Minifier: myminify.MinifierFunc(func(dst, src []byte) ([]byte, error) {
-					return append(dst, []byte("<svg>min</svg>")...), nil
-				}),
-			},
 		},
 	})
 	c.Assert(err, qt.IsNil)
 
-	// JS, CSS, JSON-LD, importmap, SVG all delegated; text/template untouched.
+	// JS (including params & empty type), CSS, JSON subtypes, and 3-level HTML -> SVG -> CSS/JS delegation.
 	in := `<head>
-  <style>  body { color: red; }  </style>
-  <script>  console.log(1);  </script>
+  <style>  body { color: red; }  </style  >
+  <script>  console.log(1);  </script  >
+  <script type="">  console.log(2);  </script>
+  <script type="TEXT/JAVASCRIPT; charset=utf-8">  console.log(3);  </script>
   <script type="module">  import x from './x.js';  </script>
-  <script type="application/ld+json">  { "a": 1 }  </script>
+  <script type="application/ld+json; charset=utf-8">  { "a": 1 }  </script>
+  <script type="application/geo+json">  { "type": "Point" }  </script>
   <script type="importmap">  { "imports": {} }  </script>
+  <script type="speculationrules">  { "prerender": [] }  </script>
   <script type="text/template">  <div>  keep  </div>  </script>
 </head>
 <body>
-  <svg viewBox="0 0 10 10"><path d="M0 0"/></svg>
+  <svg viewBox="0 0 10 10">
+    <!-- </svg> comment -->
+    <style>  .x { fill: red; }  </style>
+    <script>  initSVG();  </script>
+    <path d="M0 0"/>
+  </svg>
+  <svg viewBox="0 0 1 1"/>
 </body>`
-	want := `<head><style>body { color: red; }</style><script>console.log(1);</script><script type="module">import x from './x.js';</script><script type="application/ld+json">{"a":1}</script><script type="importmap">{"imports":{}}</script><script type="text/template">  <div>  keep  </div>  </script></head><body><svg>min</svg></body>`
+	want := `<head><style>body { color: red; }</style><script>console.log(1);</script><script type="">console.log(2);</script><script type="TEXT/JAVASCRIPT; charset=utf-8">console.log(3);</script><script type="module">import x from './x.js';</script><script type="application/ld+json; charset=utf-8">{"a":1}</script><script type="application/geo+json">{"type":"Point"}</script><script type="importmap">{"imports":{}}</script><script type="speculationrules">{"prerender":[]}</script><script type="text/template">  <div>  keep  </div>  </script></head><body><svg viewBox="0 0 10 10"><style>.x { fill: red; }</style><script>initSVG();</script><path d="M0 0"/></svg> <svg viewBox="0 0 1 1"/></body>`
 
 	got, err := m.String("text/html", in)
 	c.Assert(err, qt.IsNil)
 	c.Assert(got, qt.Equals, want)
 
-	// Breakout guard: if JS minifier turns <\/script> into </script>, fall back to original.
-	inBreakout := `<script>  const s = "<\/script>";  </script><p>after</p>`
-	gotBreakout, err := m.String("text/html", inBreakout)
+	// Breakout guard for <script>: if JS minifier turns <\/script> into </script>, fall back to original.
+	inScriptBreakout := `<script>  const s = "<\/script>";  </script><p>after</p>`
+	gotScriptBreakout, err := m.String("text/html", inScriptBreakout)
 	c.Assert(err, qt.IsNil)
-	c.Assert(gotBreakout, qt.Equals, `<script>  const s = "<\/script>";  </script><p>after</p>`)
+	c.Assert(gotScriptBreakout, qt.Equals, inScriptBreakout)
+
+	// Breakout guard for <style>: if CSS minifier turns <\/style> into </style>, fall back to original.
+	inStyleBreakout := `<style>  .a::after { content: "<\/style>"; }  </style><p>after</p>`
+	gotStyleBreakout, err := m.String("text/html", inStyleBreakout)
+	c.Assert(err, qt.IsNil)
+	c.Assert(gotStyleBreakout, qt.Equals, inStyleBreakout)
 }
 
 func FuzzHTMLMinifier(f *testing.F) {
