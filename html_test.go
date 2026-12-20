@@ -124,6 +124,36 @@ func FuzzHTMLMinifier(f *testing.F) {
 	})
 }
 
+func TestHTMLDOMEquivalence(t *testing.T) {
+	c := qt.New(t)
+	m, err := myminify.New(myminify.Options{})
+	c.Assert(err, qt.IsNil)
+
+	cases := []string{
+		// Comment between literal '<' and tag-like text must not create a new tag (mXSS guard).
+		`<p>a <<!-- comment -->script>alert(1)</script></p>`,
+		`<p>a <<!-->b</p>`,
+		// Comments splitting text nodes.
+		`<p>hello <!-- one --> <!-- two --> world</p>`,
+		// NBSP preserved.
+		"<p>foo\u00a0\u00a0bar</p>",
+		// Verbatim blocks.
+		`<div><pre>  <span>  keep  </span>  </pre><textarea>  <b>raw</b>  </textarea></div>`,
+		// SVG foreign content with case-sensitive attributes and text whitespace.
+		`<div><svg viewBox="0 0 24 24"><linearGradient id="g"><stop offset="0%"/></linearGradient><text>  a   b  </text></svg></div>`,
+		// Inline JSON-LD and empty script/style.
+		`<head><script type="application/ld+json">{ "a": 1, "b": "x  y" }</script><script src="/a.js">  </script><style>  </style></head>`,
+	}
+
+	for _, in := range cases {
+		out, err := m.String("text/html", in)
+		c.Assert(err, qt.IsNil)
+		if msg := diffHTMLDOM([]byte(in), []byte(out)); msg != "" {
+			t.Errorf("DOM mismatch (%s):\nin:  %s\nout: %s", msg, in, out)
+		}
+	}
+}
+
 func BenchmarkHTMLMinifier(b *testing.B) {
 	var sb strings.Builder
 	sb.WriteString(`<!DOCTYPE html>

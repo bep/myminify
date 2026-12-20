@@ -102,7 +102,10 @@ func (h *HTMLMinifier) Append(dst, src []byte) ([]byte, error) {
 					dst = append(dst, src[i:]...)
 					break
 				}
-				if h.opts.KeepComments {
+				// Keep the comment if requested, or if stripping it could merge a
+				// preceding literal '<' with following text into a fake tag (e.g. "<<!-- -->script>").
+				keep := h.opts.KeepComments || (!pendingSpace && len(dst) > 0 && dst[len(dst)-1] == '<')
+				if keep {
 					if pendingSpace {
 						dst = append(dst, ' ')
 						pendingSpace = false

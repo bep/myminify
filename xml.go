@@ -103,7 +103,7 @@ func (x *XMLMinifier) Append(dst, src []byte) ([]byte, error) {
 					break
 				}
 				endPos := i + 4 + endIdx + 3
-				if x.opts.KeepComments {
+				if x.opts.KeepComments || (len(dst) > 0 && dst[len(dst)-1] == '<') {
 					dst = append(dst, src[i:endPos]...)
 				}
 				i = endPos

@@ -102,6 +102,10 @@ func TestGolden(t *testing.T) {
 
 				// Format-specific structural validation.
 				switch mediaType {
+				case "text/html":
+					if msg := diffHTMLDOM([]byte(input), []byte(output)); msg != "" {
+						t.Errorf("HTML5 DOM mismatch vs input: %s", msg)
+					}
 				case "application/json":
 					if json.Valid([]byte(input)) {
 						var std bytes.Buffer

@@ -1,8 +1,11 @@
 module github.com/bep/myminify
 
-go 1.26
+go 1.26.0
 
-require github.com/frankban/quicktest v1.14.6
+require (
+	github.com/frankban/quicktest v1.14.6
+	golang.org/x/net v0.65.0
+)
 
 require (
 	github.com/google/go-cmp v0.7.0 // indirect
