@@ -42,14 +42,13 @@ func TestSVGDelegationCacheAndBreakoutGuard(t *testing.T) {
 	var svgCacheHits atomic.Int64
 
 	m, err := myminify.New(myminify.Options{
+		SVG: myminify.XMLOptions{
+			Cache: myminify.CacheFunc(func(key uint64, create func() ([]byte, error)) ([]byte, error) {
+				svgCacheHits.Add(1)
+				return create()
+			}),
+		},
 		Formats: map[string]myminify.FormatConfig{
-			"image/svg+xml": {
-				Minifier: myminify.NewSVGMinifier(myminify.XMLOptions{}),
-				Cache: myminify.CacheFunc(func(key uint64, create func() ([]byte, error)) ([]byte, error) {
-					svgCacheHits.Add(1)
-					return create()
-				}),
-			},
 			"text/css": {
 				Minifier: myminify.MinifierFunc(func(dst, src []byte) ([]byte, error) {
 					return append(dst, bytes.TrimSpace(src)...), nil

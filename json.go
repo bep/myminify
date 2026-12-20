@@ -1,18 +1,13 @@
 package myminify
 
-// JSONMinifier is a fast, lossless streaming JSON minifier.
+// jsonMinifier is a fast, lossless streaming JSON minifier.
 //
 // It removes all RFC 8259 ASCII whitespace outside string literals while
 // leaving string contents, escapes, numbers, and key ordering untouched.
-type JSONMinifier struct{}
-
-// NewJSONMinifier creates a new JSONMinifier.
-func NewJSONMinifier() *JSONMinifier {
-	return &JSONMinifier{}
-}
+type jsonMinifier struct{}
 
 // Append minifies JSON src and appends the result to dst.
-func (j *JSONMinifier) Append(dst, src []byte) ([]byte, error) {
+func (j *jsonMinifier) Append(dst, src []byte) ([]byte, error) {
 	n := len(src)
 	i := 0
 	for i < n {

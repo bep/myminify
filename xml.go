@@ -6,9 +6,12 @@ import "bytes"
 type XMLOptions struct {
 	// KeepComments preserves XML comments instead of stripping them.
 	KeepComments bool
+
+	// Cache attaches an optional in-memory cache hook for this format.
+	Cache Cache
 }
 
-// XMLMinifier is a fast, conservative streaming minifier for XML and SVG.
+// xmlMinifier is a fast, conservative streaming minifier for XML and SVG.
 //
 // It strips comments, drops inter-tag whitespace outside whitespace-preserving
 // contexts (xml:space="preserve", and SVG <text>/<tspan>/<textPath>/<pre>),
@@ -16,30 +19,14 @@ type XMLOptions struct {
 // and in SVG mode delegates inline <style> and <script> blocks to the parent M
 // registry when present. It never rewrites tag/attribute names, attribute values,
 // or SVG path geometry.
-type XMLMinifier struct {
+type xmlMinifier struct {
 	m    *M
 	opts XMLOptions
 	svg  bool
 }
 
-// NewXMLMinifier creates a new standalone XMLMinifier.
-func NewXMLMinifier(opts XMLOptions) *XMLMinifier {
-	return &XMLMinifier{opts: opts}
-}
-
-// NewSVGMinifier creates a new standalone SVG minifier (XML-based).
-// When registered in Options.Formats passed to New, it automatically delegates
-// inline <style> and <script> blocks to the enclosing M instance.
-func NewSVGMinifier(opts XMLOptions) *XMLMinifier {
-	return &XMLMinifier{opts: opts, svg: true}
-}
-
-func (x *XMLMinifier) withParent(m *M) Minifier {
-	return &XMLMinifier{m: m, opts: x.opts, svg: x.svg}
-}
-
 // Append minifies XML or SVG src and appends the result to dst.
-func (x *XMLMinifier) Append(dst, src []byte) ([]byte, error) {
+func (x *xmlMinifier) Append(dst, src []byte) ([]byte, error) {
 	n := len(src)
 	i := 0
 
@@ -103,7 +90,7 @@ func (x *XMLMinifier) Append(dst, src []byte) ([]byte, error) {
 					break
 				}
 				endPos := i + 4 + endIdx + 3
-				if x.opts.KeepComments || (len(dst) > 0 && dst[len(dst)-1] == '<') {
+				if x.opts.KeepComments || endsWithTagPrefix(dst) {
 					dst = append(dst, src[i:endPos]...)
 				}
 				i = endPos
@@ -299,7 +286,7 @@ func (x *XMLMinifier) Append(dst, src []byte) ([]byte, error) {
 
 // appendSVGInline delegates an SVG <style> or <script> body to the parent M registry,
 // preserving CDATA wrappers when present and guarding against closing-sequence breakouts.
-func (x *XMLMinifier) appendSVGInline(dst, content []byte, mediaType, tagName string) ([]byte, error) {
+func (x *xmlMinifier) appendSVGInline(dst, content []byte, mediaType, tagName string) ([]byte, error) {
 	if isAllSpace(content) {
 		return dst, nil
 	}

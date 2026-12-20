@@ -94,14 +94,13 @@ func TestBuiltInHTMLWithExplicitCacheDelegatesToParent(t *testing.T) {
 	c := qt.New(t)
 	var cacheCalls atomic.Int64
 	m, err := myminify.New(myminify.Options{
+		HTML: myminify.HTMLOptions{
+			Cache: myminify.CacheFunc(func(key uint64, create func() ([]byte, error)) ([]byte, error) {
+				cacheCalls.Add(1)
+				return create()
+			}),
+		},
 		Formats: map[string]myminify.FormatConfig{
-			"text/html": {
-				Minifier: myminify.NewHTMLMinifier(myminify.HTMLOptions{}),
-				Cache: myminify.CacheFunc(func(key uint64, create func() ([]byte, error)) ([]byte, error) {
-					cacheCalls.Add(1)
-					return create()
-				}),
-			},
 			"text/css": {
 				Minifier: myminify.MinifierFunc(func(dst, src []byte) ([]byte, error) {
 					return append(dst, bytes.TrimSpace(src)...), nil
@@ -270,26 +269,6 @@ func (e errReader) Read([]byte) (int, error) { return 0, e.err }
 type errWriter struct{ err error }
 
 func (e errWriter) Write([]byte) (int, error) { return 0, e.err }
-
-func TestStandaloneMinifiers(t *testing.T) {
-	c := qt.New(t)
-
-	out, err := myminify.NewHTMLMinifier(myminify.HTMLOptions{}).Append(nil, []byte("<div>\n  <p>Hi</p>\n  <svg>  <path/>  </svg>\n</div>"))
-	c.Assert(err, qt.IsNil)
-	c.Assert(string(out), qt.Equals, "<div><p>Hi</p><svg>  <path/>  </svg></div>")
-
-	out, err = myminify.NewXMLMinifier(myminify.XMLOptions{}).Append(nil, []byte("<root>\n  <!-- c -->\n  <a> 1 </a>\n</root>"))
-	c.Assert(err, qt.IsNil)
-	c.Assert(string(out), qt.Equals, "<root><a>1</a></root>")
-
-	out, err = myminify.NewSVGMinifier(myminify.XMLOptions{}).Append(nil, []byte("<svg viewBox=\"0 0 10 10\">\n  <text>  hi  </text>\n  <style>  a{}  </style>\n</svg>"))
-	c.Assert(err, qt.IsNil)
-	c.Assert(string(out), qt.Equals, `<svg viewBox="0 0 10 10"><text>  hi  </text><style>  a{}  </style></svg>`)
-
-	out, err = myminify.NewJSONMinifier().Append(nil, []byte("{\n  \"a\": 1\n}"))
-	c.Assert(err, qt.IsNil)
-	c.Assert(string(out), qt.Equals, `{"a":1}`)
-}
 
 func BenchmarkMinifyStream(b *testing.B) {
 	src := []byte(strings.Repeat("<div>\n  <p>Hello <strong>world</strong>!</p>\n</div>\n", 500))

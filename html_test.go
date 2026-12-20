@@ -123,6 +123,7 @@ func FuzzHTMLMinifier(f *testing.F) {
 		`<<//</<!<!---->`,
 		`<pre ></`,
 		`<A 0/=>`,
+		`</<!-->A >`,
 	}
 	for _, s := range seeds {
 		f.Add([]byte(s))

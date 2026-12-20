@@ -69,10 +69,6 @@ type Options struct {
 	SVG XMLOptions
 }
 
-type parentAware interface {
-	withParent(m *M) Minifier
-}
-
 type formatEntry struct {
 	minifier Minifier
 	cache    Cache
@@ -96,13 +92,9 @@ func New(opts Options) (*M, error) {
 		if cfg.Minifier == nil {
 			return nil, fmt.Errorf("myminify: format %q has nil Minifier", rawMT)
 		}
-		min := cfg.Minifier
-		if pa, ok := min.(parentAware); ok {
-			min = pa.withParent(m)
-		}
 		mt := normalizeMediaType(rawMT)
 		m.formats[mt] = formatEntry{
-			minifier: min,
+			minifier: cfg.Minifier,
 			cache:    cfg.Cache,
 		}
 	}
@@ -110,22 +102,25 @@ func New(opts Options) (*M, error) {
 	// Register built-in defaults if not already provided in opts.Formats.
 	if _, ok := m.formats["text/html"]; !ok {
 		m.formats["text/html"] = formatEntry{
-			minifier: &HTMLMinifier{m: m, opts: opts.HTML},
+			minifier: &htmlMinifier{m: m, opts: opts.HTML},
+			cache:    opts.HTML.Cache,
 		}
 	}
 	if _, ok := m.formats["application/json"]; !ok {
 		m.formats["application/json"] = formatEntry{
-			minifier: NewJSONMinifier(),
+			minifier: &jsonMinifier{},
 		}
 	}
 	if _, ok := m.formats["text/xml"]; !ok {
 		m.formats["text/xml"] = formatEntry{
-			minifier: &XMLMinifier{m: m, opts: opts.XML},
+			minifier: &xmlMinifier{m: m, opts: opts.XML},
+			cache:    opts.XML.Cache,
 		}
 	}
 	if _, ok := m.formats["image/svg+xml"]; !ok {
 		m.formats["image/svg+xml"] = formatEntry{
-			minifier: &XMLMinifier{m: m, opts: opts.SVG, svg: true},
+			minifier: &xmlMinifier{m: m, opts: opts.SVG, svg: true},
+			cache:    opts.SVG.Cache,
 		}
 	}
 

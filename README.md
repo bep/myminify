@@ -54,17 +54,16 @@ func esbuildMinifier(loader api.Loader) myminify.Minifier {
 }
 
 m, err := myminify.New(myminify.Options{
+	SVG: myminify.XMLOptions{
+		Cache: myCache, // optional myminify.Cache (e.g. LRU)
+	},
 	Formats: map[string]myminify.FormatConfig{
 		"text/css": {
 			Minifier: esbuildMinifier(api.LoaderCSS),
-			Cache:    myCache, // optional myminify.Cache (e.g. LRU)
+			Cache:    myCache,
 		},
 		"text/javascript": {
 			Minifier: esbuildMinifier(api.LoaderJS),
-			Cache:    myCache,
-		},
-		"image/svg+xml": {
-			Minifier: myminify.NewSVGMinifier(myminify.XMLOptions{}),
 			Cache:    myCache,
 		},
 	},

@@ -9,33 +9,25 @@ import (
 type HTMLOptions struct {
 	// KeepComments preserves HTML comments instead of stripping them.
 	KeepComments bool
+
+	// Cache attaches an optional in-memory cache hook for HTML.
+	Cache Cache
 }
 
-// HTMLMinifier is a fast, conservative, streaming HTML5 minifier.
+// htmlMinifier is a fast, conservative, streaming HTML5 minifier.
 //
 // It strips comments, collapses whitespace safely (preserving inline spacing
 // and whitespace-sensitive elements), cleans up inter-attribute whitespace,
 // and delegates inline <script>, <style>, and <svg> blocks to the parent M
 // registry when present. It never omits tags, unquotes attributes, or rewrites
 // attribute values.
-type HTMLMinifier struct {
+type htmlMinifier struct {
 	m    *M
 	opts HTMLOptions
 }
 
-// NewHTMLMinifier creates a new standalone HTMLMinifier.
-// When registered in Options.Formats passed to New, it automatically delegates
-// inline <script>, <style>, and <svg> blocks to the enclosing M instance.
-func NewHTMLMinifier(opts HTMLOptions) *HTMLMinifier {
-	return &HTMLMinifier{opts: opts}
-}
-
-func (h *HTMLMinifier) withParent(m *M) Minifier {
-	return &HTMLMinifier{m: m, opts: h.opts}
-}
-
 // Append minifies HTML src and appends the result to dst.
-func (h *HTMLMinifier) Append(dst, src []byte) ([]byte, error) {
+func (h *htmlMinifier) Append(dst, src []byte) ([]byte, error) {
 	n := len(src)
 	i := 0
 
@@ -103,8 +95,8 @@ func (h *HTMLMinifier) Append(dst, src []byte) ([]byte, error) {
 					break
 				}
 				// Keep the comment if requested, or if stripping it could merge a
-				// preceding literal '<' with following text into a fake tag (e.g. "<<!-- -->script>").
-				keep := h.opts.KeepComments || (!pendingSpace && len(dst) > 0 && dst[len(dst)-1] == '<')
+				// preceding literal '<' or '</' with following text into a fake tag.
+				keep := h.opts.KeepComments || (!pendingSpace && endsWithTagPrefix(dst))
 				if keep {
 					if pendingSpace {
 						dst = append(dst, ' ')
@@ -475,7 +467,7 @@ func (h *HTMLMinifier) Append(dst, src []byte) ([]byte, error) {
 	return dst, nil
 }
 
-func (h *HTMLMinifier) appendInline(mediaType string, dst, src []byte) ([]byte, error) {
+func (h *htmlMinifier) appendInline(mediaType string, dst, src []byte) ([]byte, error) {
 	if h.m == nil || !h.m.hasMinifier(mediaType) {
 		return append(dst, src...), nil
 	}
@@ -484,7 +476,7 @@ func (h *HTMLMinifier) appendInline(mediaType string, dst, src []byte) ([]byte, 
 
 // appendInlineGuarded delegates src to mediaType and ensures the minified output
 // cannot prematurely close the enclosing raw-text element (e.g. "</script" or "</style").
-func (h *HTMLMinifier) appendInlineGuarded(mediaType string, dst, src []byte, tagName string) ([]byte, error) {
+func (h *htmlMinifier) appendInlineGuarded(mediaType string, dst, src []byte, tagName string) ([]byte, error) {
 	if h.m == nil || !h.m.hasMinifier(mediaType) {
 		return append(dst, src...), nil
 	}
@@ -1059,6 +1051,16 @@ func trimSpaceBytes(b []byte) []byte {
 
 func isASCIIAlpha(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+// endsWithTagPrefix reports whether dst ends with a literal '<' or '</' that could
+// merge with following text into a tag if an intervening comment were stripped.
+func endsWithTagPrefix(dst []byte) bool {
+	n := len(dst)
+	if n == 0 {
+		return false
+	}
+	return dst[n-1] == '<' || (n >= 2 && dst[n-2] == '<' && dst[n-1] == '/')
 }
 
 // equalFoldASCII reports whether b equals lower (which must be all lowercase ASCII)
