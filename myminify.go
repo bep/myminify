@@ -230,6 +230,18 @@ func (m *M) Minify(mediaType string, w io.Writer, r io.Reader) error {
 		return nil
 	}
 
+	// Fast path: when writing to a distinct *bytes.Buffer, append directly into
+	// its spare capacity to avoid pooling and a second copy.
+	if wb, ok := w.(*bytes.Buffer); ok && any(wb) != any(r) {
+		wb.Grow(len(src))
+		out, err := m.appendEntry(resolved, entry, wb.AvailableBuffer(), src)
+		if err != nil {
+			return err
+		}
+		_, err = wb.Write(out)
+		return err
+	}
+
 	dstBuf := getBuffer()
 	defer putBuffer(dstBuf)
 	dstBuf.Grow(len(src))

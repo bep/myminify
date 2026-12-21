@@ -260,6 +260,12 @@ func TestMinifyStream(t *testing.T) {
 	writeErr := errors.New("write failed")
 	err = m.Minify("text/html", errWriter{err: writeErr}, strings.NewReader("<p>hi</p>"))
 	c.Assert(err, qt.ErrorIs, writeErr)
+
+	// Aliasing safety: passing the same *bytes.Buffer for both w and r must not corrupt input.
+	sameBuf := bytes.NewBufferString("<div>\n  <p>Same</p>\n</div>")
+	err = m.Minify("text/html", sameBuf, sameBuf)
+	c.Assert(err, qt.IsNil)
+	c.Assert(sameBuf.String(), qt.Equals, "<div>\n  <p>Same</p>\n</div><div><p>Same</p></div>")
 }
 
 type errReader struct{ err error }
@@ -271,7 +277,7 @@ type errWriter struct{ err error }
 func (e errWriter) Write([]byte) (int, error) { return 0, e.err }
 
 func BenchmarkMinifyStream(b *testing.B) {
-	src := []byte(strings.Repeat("<div>\n  <p>Hello <strong>world</strong>!</p>\n</div>\n", 500))
+	src := benchmarkHTMLSample()
 	m, err := myminify.New(myminify.Options{})
 	if err != nil {
 		b.Fatal(err)

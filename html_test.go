@@ -178,7 +178,7 @@ func TestHTMLDOMEquivalence(t *testing.T) {
 	}
 }
 
-func BenchmarkHTMLMinifier(b *testing.B) {
+func benchmarkHTMLSample() []byte {
 	var sb strings.Builder
 	sb.WriteString(`<!DOCTYPE html>
 <html lang="en">
@@ -235,7 +235,11 @@ func hello() {
   </body>
 </html>
 `)
-	src := []byte(sb.String())
+	return []byte(sb.String())
+}
+
+func BenchmarkHTMLMinifier(b *testing.B) {
+	src := benchmarkHTMLSample()
 	m, err := myminify.New(myminify.Options{})
 	if err != nil {
 		b.Fatal(err)
