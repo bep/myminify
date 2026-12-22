@@ -257,3 +257,56 @@ func BenchmarkHTMLMinifier(b *testing.B) {
 		}
 	}
 }
+
+func TestInlineUnescapedMarkup(t *testing.T) {
+	c := qt.New(t)
+
+	// Simulate a minifier that, like esbuild, prints escapes as literal characters.
+	unescape := strings.NewReplacer(
+		`\u003c`, "<", `\x3C`, "<", `\u{3c}`, "<", `\74`, "<", `\3c `, "<", `\00003C`, "<", `<\!`, "<!", `<\/`, "</",
+		`\u003e`, ">", `\3e `, ">", `\u0026`, "&", `\26 `, "&", `] >`, `]>`,
+	)
+	min := myminify.FormatConfig{
+		Minifier: myminify.MinifierFunc(func(dst, src []byte) ([]byte, error) {
+			return append(dst, unescape.Replace(string(bytes.TrimSpace(src)))...), nil
+		}),
+	}
+	m, err := myminify.New(myminify.Options{
+		Formats: map[string]myminify.FormatConfig{"text/css": min, "text/javascript": min},
+	})
+	c.Assert(err, qt.IsNil)
+
+	for _, s := range []string{
+		`<script> "\u003c!--\u003cscript\u003e" </script>`,
+		`<script> "\x3C!--" </script>`,
+		`<script> "\u{3c}!--" </script>`,
+		`<script> "\74!--" </script>`,
+		`<script> "<\!--<script>" </script>`,
+		`<style> "\00003C/script\3e " </style>`,
+		`<noscript><style> "\3c /noscript\3e \3c img\3e " </style></noscript>`,
+		`<math><style> "\3c img\3e " </style></math>`,
+		`<svg><style> "\3c img\3e " </style></svg>`,
+		`<svg><style> "\26 lt;" </style></svg>`,
+		`<svg><script> "\u0026#34;" </script></svg>`,
+		`<svg><script> a &amp;&amp; b </script></svg>`,
+		`<svg><script> a[b[0]] > 1 </script></svg>`,
+		`<svg><style><![CDATA[ "\3c img\3e " ]]></style></svg>`,
+		`<svg><foreignObject><style><![CDATA[ "<\/style>" ]]></style></foreignObject></svg>`,
+		`<noscript><svg><style><![CDATA[ "\3c /noscript\3e " ]]></style></svg></noscript>`,
+	} {
+		got, err := m.String("text/html", s)
+		c.Assert(err, qt.IsNil)
+		c.Assert(got, qt.Equals, s)
+	}
+
+	for _, test := range []struct{ in, want string }{
+		{`<script> "\u0026" && a < b </script>`, `<script>"&" && a < b</script>`},
+		{`<script> "<\/div>" </script>`, `<script>"</div>"</script>`},
+		{`<svg><style> a > b{} </style></svg>`, `<svg><style>a > b{}</style></svg>`},
+		{`<svg><script><![CDATA[ a < b && c ]]></script></svg>`, `<svg><script><![CDATA[a < b && c]]></script></svg>`},
+	} {
+		got, err := m.String("text/html", test.in)
+		c.Assert(err, qt.IsNil)
+		c.Assert(got, qt.Equals, test.want)
+	}
+}

@@ -2,6 +2,7 @@ package myminify
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
 )
 
@@ -474,8 +475,30 @@ func (h *htmlMinifier) appendInline(mediaType string, dst, src []byte) ([]byte, 
 	return h.m.Append(mediaType, dst, src)
 }
 
-// appendInlineGuarded delegates src to mediaType and ensures the minified output
-// cannot prematurely close the enclosing raw-text element (e.g. "</script" or "</style").
+// Matches a "<" escaped in a JavaScript or CSS string.
+var escapedLessThanRe = regexp.MustCompile(`(?i)\\(?:u003c|u\{0*3c\}|x3c|0?74|0{0,4}3c)`)
+
+// isInlineUnsafe reports whether out, minified from the inline script or style in src, may
+// be read as markup in cases where src is not.
+//
+// Note that it's not enough to check for tagName's closing tag: The element may
+// live inside another raw-text element (e.g. <noscript>) or in foreign content (e.g. <math>),
+// and "<!--<script>" changes how the closing script tag is parsed.
+func isInlineUnsafe(out, src []byte, tagName string) bool {
+	if bytes.IndexByte(out, '<') == -1 {
+		return false
+	}
+	if _, _, _, found := findRawEndTag(out, 0, tagName); found {
+		return true
+	}
+	if bytes.Contains(out, commentOpen) && !bytes.Contains(src, commentOpen) {
+		return true
+	}
+	return escapedLessThanRe.Match(src)
+}
+
+// appendInlineGuarded delegates src to mediaType and falls back to src
+// if the minified output is not safe to inline, see isInlineUnsafe.
 func (h *htmlMinifier) appendInlineGuarded(mediaType string, dst, src []byte, tagName string) ([]byte, error) {
 	if h.m == nil || !h.m.hasMinifier(mediaType) {
 		return append(dst, src...), nil
@@ -485,9 +508,7 @@ func (h *htmlMinifier) appendInlineGuarded(mediaType string, dst, src []byte, ta
 	if err != nil {
 		return out, err
 	}
-	if _, _, _, hasBreakout := findRawEndTag(out[before:], 0, tagName); hasBreakout {
-		// Pluggable minifier produced a closing tag sequence inside raw text
-		// (e.g. unescaped "<\/script>" -> "</script>"); fall back to original.
+	if isInlineUnsafe(out[before:], src, tagName) {
 		return append(out[:before], src...), nil
 	}
 	return out, nil
@@ -1016,6 +1037,7 @@ func isBlockTag(tagName []byte) bool {
 }
 
 var (
+	commentOpen    = []byte("<!--")
 	cdataOpen      = []byte("<![CDATA[")
 	cdataClose     = []byte("]]>")
 	piClose        = []byte("?>")
