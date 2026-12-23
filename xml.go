@@ -285,7 +285,8 @@ func (x *xmlMinifier) Append(dst, src []byte) ([]byte, error) {
 }
 
 // appendSVGInline delegates an SVG <style> or <script> body to the parent M registry,
-// preserving CDATA wrappers when present and guarding against closing-sequence breakouts.
+// preserving CDATA wrappers when present. Outside of CDATA, the content is parsed as markup, so
+// it is left as-is if it contains any markup characters before or after minification.
 func (x *xmlMinifier) appendSVGInline(dst, content []byte, mediaType, tagName string) ([]byte, error) {
 	if isAllSpace(content) {
 		return dst, nil
@@ -308,11 +309,17 @@ func (x *xmlMinifier) appendSVGInline(dst, content []byte, mediaType, tagName st
 			if err != nil {
 				return out, err
 			}
-			if bytes.Contains(out[before:], cdataClose) {
+			// The SVG may be inlined in HTML, where CDATA isn't recognized everywhere,
+			// e.g. inside <noscript> and <foreignObject>.
+			if bytes.Contains(out[before:], cdataClose) || isInlineUnsafe(out[before:], inner, tagName) {
 				out = append(out[:before], inner...)
 			}
 			return append(out, cdataClose...), nil
 		}
+	}
+
+	if hasMarkup(content) {
+		return append(dst, content...), nil
 	}
 
 	before := len(dst)
@@ -320,10 +327,15 @@ func (x *xmlMinifier) appendSVGInline(dst, content []byte, mediaType, tagName st
 	if err != nil {
 		return out, err
 	}
-	if _, _, _, hasBreakout := findRawEndTag(out[before:], 0, tagName); hasBreakout {
+	if hasMarkup(out[before:]) {
 		return append(out[:before], content...), nil
 	}
 	return out, nil
+}
+
+// hasMarkup reports whether b contains anything that's not plain character data in XML.
+func hasMarkup(b []byte) bool {
+	return bytes.ContainsAny(b, "<&") || bytes.Contains(b, cdataClose)
 }
 
 // appendXMLOpenTag scans an opening XML/SVG tag starting at tagStart (with tagName
